@@ -925,6 +925,44 @@ def _export_product_bundle(
     return product_step_path, manifest
 
 
+def _rotational_bands(inspection: Any) -> dict[str, Any] | None:
+    """Measure complete coaxial bands in the exported STEP, not display triangles."""
+    groups: dict[tuple[float, ...], list[dict[str, Any]]] = {}
+    total_area = sum(face["area"] for face in inspection.faces)
+    for face in inspection.faces:
+        surface = face["surface"]
+        if surface["type"] not in {"Cone", "Cylinder", "Torus"}:
+            continue
+        u0, u1, _, _ = face["uv_bounds"]
+        if not math.isclose(abs(u1 - u0), math.tau, abs_tol=1e-6):
+            continue
+        # A common line can have opposite directions and different origins.
+        axis = surface["axis"]
+        if max(axis, key=abs) < 0:
+            axis = [-x for x in axis]
+        origin = surface["location"]
+        offset = math.sumprod(origin, axis)
+        foot = [x - offset * d for x, d in zip(origin, axis, strict=True)]
+        key = tuple(round(x, 6) for x in (*axis, *foot))
+        groups.setdefault(key, []).append(face)
+    if not groups or total_area <= 0:
+        return None
+    bands = max(groups.values(), key=lambda group: sum(f["area"] for f in group))
+    def distinct(kind: str, field: str) -> int:
+        return len({
+            round(abs(f["surface"][field]), 6) for f in bands
+            if f["surface"]["type"] == kind
+        })
+
+    return {
+        "full_faces": len(bands),
+        "distinct_cone_angles": distinct("Cone", "semi_angle"),
+        "distinct_cylinder_radii": distinct("Cylinder", "radius"),
+        "distinct_torus_radii": distinct("Torus", "major_radius"),
+        "area_fraction": sum(f["area"] for f in bands) / total_area,
+    }
+
+
 def _render_review_evidence(
     *,
     project_root: Path,
@@ -1071,6 +1109,8 @@ def _render_review_evidence(
                 "volume_mm3": solid_volume,
                 "bbox_mm": [float(value) for value in inspection.bounding_box],
                 "topology": dict(inspection.counts),
+                "surface_types": dict(inspection.surface_type_counts),
+                "rotational_bands": _rotational_bands(inspection),
                 "is_valid": (
                     solid_count == 1 and solid_volume > 0.0
                     if result_kind == "part"
@@ -1084,8 +1124,8 @@ def _render_review_evidence(
         manifest_path = review_root / "manifest.json"
         _write_json(manifest_path, manifest)
         return (
-            str(review_root.relative_to(project_root)),
-            str(manifest_path.relative_to(project_root)),
+            review_root.relative_to(project_root).as_posix(),
+            manifest_path.relative_to(project_root).as_posix(),
             None,
         )
     except Exception as error:
@@ -1239,9 +1279,9 @@ def main(argv: list[str] | None = None) -> int:
                 product_validation_checks = list(validation_report["checks"])
                 unique_part_count = product_manifest["summary"]["unique_part_count"]
                 product_status = product_manifest["status"]
-                product_manifest_path = str(
-                    (artifact_dir / PRODUCT_MANIFEST_NAME).relative_to(project_root)
-                )
+                product_manifest_path = (
+                    artifact_dir / PRODUCT_MANIFEST_NAME
+                ).relative_to(project_root).as_posix()
                 _report_phase("review_evidence")
                 (
                     review_artifact_dir,

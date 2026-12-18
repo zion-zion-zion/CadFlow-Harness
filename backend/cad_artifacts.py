@@ -113,9 +113,9 @@ def collect_artifact_facts(
         try:
             product_artifact = load_product_artifact(artifact_dir)
             product_artifact.require_complete()
-            product_manifest_path = str(
-                (artifact_dir / PRODUCT_ARTIFACT_MANIFEST_NAME).relative_to(root)
-            )
+            product_manifest_path = (
+                artifact_dir / PRODUCT_ARTIFACT_MANIFEST_NAME
+            ).relative_to(root).as_posix()
             product_status = product_artifact.status.value
             unique_part_count = product_artifact.summary.unique_part_count
             product_validation_checks = bounded_validation_checks(

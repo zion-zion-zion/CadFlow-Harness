@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import stat
 import zipfile
 from dataclasses import asdict, dataclass, field
@@ -346,9 +347,56 @@ def _read_source_snapshot(
         ]
 
 
+def _check_dome_profile(request: str, metrics: Mapping[str, Any]) -> list[ReviewFinding]:
+    """Block strong STEP evidence of a band proxy only for clear dome requests."""
+    dome = re.search(
+        r"半球|球冠|球壳|穹顶|圆顶|(?:半圆形?|光滑|平滑|连续|球面|弧形)的?"
+        r"(?:锅盖|盖子|盖身|罩壳|灯罩|碗)"
+        r"|\b(?:hemisphere|hemispherical|dome|domed|spherical (?:cap|shell|lid))\b",
+        request, re.I,
+    )
+    if not dome:
+        return []
+    # Do not reinterpret an explicitly faceted or sectional design. Ignore
+    # negated qualifiers such as "不要阶梯状" rather than treating them as intent.
+    segmentation = (
+        r"阶梯|台阶|分层|分段|拼装|独立圆环|多面体|折面|"
+        r"\b(?:stepped|faceted|segmented|stacked rings?|separate rings?)\b"
+    )
+    positive = re.sub(
+        r"(?:不要|禁止|不能|避免|不得|不允许|without|not|no)\s*(?:使用|用|做成|a\s+)?"
+        rf"(?:{segmentation})", "", request, flags=re.I,
+    )
+    if re.search(segmentation, positive, re.I):
+        return []
+    bands = metrics.get("rotational_bands")
+    if not isinstance(bands, dict):
+        return []
+    # Ordinary rims, collars, vents and fasteners are not the dome wall.
+    variation = max(
+        bands.get("distinct_cone_angles", 0),
+        bands.get("distinct_cylinder_radii", 0),
+        bands.get("distinct_torus_radii", 0),
+    )
+    if variation < 4 or bands.get("area_fraction", 0) < 0.50:
+        return []
+    return [_finding(
+        category="geometry", severity="blocking",
+        requirement="The requested dome wall is continuous, not a stack of annular bands.",
+        observed=(f"STEP contains {bands['full_faces']} coaxial annular faces "
+                  f"covering {bands['area_fraction']:.1%} of the surface; "
+                  f"solid_count={metrics.get('solid_count')}."),
+        evidence=bands,
+        recommendation=("Build the wall once from concentric spheres clipped to the opening, "
+                        "or revolve a closed section with true arcs. Keep only real fittings separate. "
+                        "Do not just fuse rings or increase the segment count."),
+    )]
+
+
 def _deterministic_findings(
     execution_result: ExecutionResult,
     manifest: Mapping[str, Any] | None,
+    request_text: str = "",
 ) -> list[ReviewFinding]:
     findings: list[ReviewFinding] = []
     if execution_result.status != "succeeded":
@@ -411,6 +459,8 @@ def _deterministic_findings(
                     observed="The bounding-box metrics are missing or malformed.",
                 )
             )
+        else:
+            findings.extend(_check_dome_profile(request_text, metrics))
     return findings
 
 
@@ -459,6 +509,9 @@ def _review_prompt(
         "Review the generated CAD model against the user's request. "
         "Only report explicit missing features, visible dimensions, alignment, "
         "geometry, or manufacturability conflicts. Do not invent requirements. "
+        "For smooth shells compare STEP surface_types, rotational_bands and part counts "
+        "with the requested wall. Reject stacked annuli or faceted substitutes even "
+        "when the silhouette looks smooth. Distinguish real rims and separate fittings. "
         "The trusted host executor owns strict Assembly solving, residual checks, "
         "envelope, STEP replay, Scene parsing, and artifact export. "
         "A Passed product_validation_status is authoritative evidence that those "
@@ -614,7 +667,7 @@ def review_cad(
         evidence_findings.extend(source_findings)
     else:
         bundled_source = None
-    findings = _deterministic_findings(execution_result, manifest)
+    findings = _deterministic_findings(execution_result, manifest, request_text)
     findings.extend(evidence_findings)
     checked = (
         "User-requested CAD features",

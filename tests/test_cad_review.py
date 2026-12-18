@@ -68,11 +68,15 @@ def test_validate_model_generates_hash_bound_review_evidence(tmp_path: Path) -> 
     result = _build_project(tmp_path)
 
     assert result.status == "succeeded"
+    assert result.product_manifest_path == "artifacts/product.json"
+    assert result.is_validated_product
     assert result.review_model_sha256
     assert result.review_manifest_path
     manifest_path = tmp_path / result.review_manifest_path
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["model_sha256"] == result.review_model_sha256
+    assert manifest["metrics"]["surface_types"] == {"Plane": 6}
+    assert manifest["metrics"]["rotational_bands"] is None
     assert (manifest_path.parent / manifest["single_render"]["path"]).is_file()
     assert (manifest_path.parent / manifest["contact_sheet"]["path"]).is_file()
     assert len(manifest["views"]) == 8
