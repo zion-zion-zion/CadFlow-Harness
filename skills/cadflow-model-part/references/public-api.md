@@ -21,6 +21,45 @@ Common constructors include `box`, `cylinder`, `sphere`, `cone`, `polyline`,
 `fit_surface`. Use `model.workplane(...).sketch(...)` for constrained planar
 profiles.
 
+## Continuous shells and domes
+
+A hemispherical lid wall is one part. For example, in `build_model(model)`:
+
+```python
+r, wall = 120.0, 2.0  # illustrative millimetres, 0 < wall < r
+shell = model.cut(model.sphere(r), model.sphere(r - wall))
+upper = model.translate(model.box(2*r + 2, 2*r + 2, r + 1), -r - 1, -r - 1, 0)
+return model.intersect(shell, upper)
+```
+
+The plain shell has two spherical faces and a planar lip. For a shallower
+spherical cap of opening radius `a` and rise `h`, use `r=(a*a+h*h)/(2*h)`,
+translate the concentric shell by `z=h-r`, and clip above the opening.
+For general turned profiles use `sketch.to_native_face(model)` with true arcs
+or splines, then one `model.revolve(face)` when `model.closed_wire` is available.
+Older wheels only lower circles and straight segments; use exact sphere booleans
+for a dome, never a stack of cones. Keep a handle or gasket separate if it
+is manufactured separately. A smooth silhouette alone does not prove continuity.
+
+## Point-grid checks
+
+Use `model.fit_surface(points, tolerance=tol, degree_min=3, degree_max=8)`
+for a finite rectangular grid of measured samples. Rows and columns must be
+ordered consistently. `model.bezier_surface(points)` takes control points,
+not interpolation targets. Both return an open surface, not a solid.
+
+Before downstream features or preview, compare finite `bbox` extents and
+positive `area` with the design. Stop on implausible scale even when
+`validate().ok` is true. On builds with `face.curvature_samples`, inspect
+bounded intermediate UV samples for overshoot. Only compare equal UV steps
+with input points when their parameterization is known to match. Otherwise
+use verified point-to-surface distances or report the error as unmeasured.
+Older bundled wheels may lack sampling and automatic fit checks.
+
+For a requested rigid part, close the intended volume and verify the final
+solid. Check the runtime's STEP evidence for dimensions and surface types;
+do not export artifacts from part source.
+
 ## Features and transforms
 
 ```python

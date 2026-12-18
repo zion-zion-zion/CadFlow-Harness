@@ -1,6 +1,6 @@
 ---
 name: cadflow-model-part
-description: Build or incrementally repair one rigid mechanical CAD part in CadFlow Harness. Use for dimensioned solids, sketches, profiles, holes, pockets, bosses, lofts, sweeps, blends, chamfers, and transforms. Use cadflow-model-assembly for separately manufactured bodies and cadflow-flexible-model for flexible shells.
+description: Build or incrementally repair one rigid mechanical CAD part in CadFlow Harness. Use for dimensioned solids, smooth domes, curved walls, sketches, holes, pockets, bosses, lofts, sweeps, freeform features, blends, chamfers, and transforms. Use cadflow-model-assembly for separately manufactured bodies and cadflow-flexible-model for flexible shells.
 ---
 
 # CadFlow Part Modeling
@@ -48,6 +48,15 @@ Model source returns geometry and does not export those artifacts itself.
   overwriting every feature.
 - Keep a requested single part as one `Solid`; never hide a failed boolean by
   returning an arbitrary component of a compound.
+- Treat sections of a smooth wall as construction geometry, not manufactured
+  Parts. For domes, lids and bowls, use the exact shell recipe in
+  `references/public-api.md`. Do not revolve sampled chords or stack rings,
+  even if the resulting solid passes validation. Use a smooth loft for a
+  changing non-circular section. Preserve requested steps and real fittings.
+- `fit_surface` creates an open patch, not a manufactured part. Check its
+  scale before using it in a solid or sending it to preview. See point-grid
+  checks in `references/public-api.md`. If only a sheet is requested, explain
+  the one-solid contract rather than silently inventing thickness.
 - Query faces/edges before indexed fillet, chamfer, or shell selections.
   Topology indices can change after any topology-changing operation.
 - Apply repeated holes or pockets sequentially unless fused tools are known to
@@ -79,6 +88,9 @@ For replayable workflows, see `references/public-api.md` for the
   materially before retrying; never repeat an unchanged candidate.
 - For a failed boolean, inspect body/tool bounds, overlap, orientation, and
   validity before changing dimensions.
+- For an unstable fit, preserve the original grid and accuracy constraints.
+  Check units, orientation, spacing and duplicate strips. Do not loosen the
+  tolerance, replace samples or return the surface as a set of parts.
 - For a failed feature, reduce the selection and radius only as a documented
   diagnostic experiment; do not silently weaken the requested geometry.
 - If the specification is underdetermined, state the chosen assumption and
